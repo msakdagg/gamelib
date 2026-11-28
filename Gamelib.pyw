@@ -682,11 +682,13 @@ def fetch_update(tag):
 
 
 def install_update(source, backup=True):
-    """Yeni sürümü kurar: mevcut dosyayı yedekler, uygulama kapanınca değiştirip yeniden açar."""
+    """Yeni sürümü kurar: mevcut dosyayı ve verileri yedekler, uygulama kapanınca değiştirip yeniden açar."""
     target = app_path()
     if backup:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(target, BACKUP_DIR / target.name)
+        if DATA_FILE.is_file():
+            shutil.copyfile(DATA_FILE, BACKUP_DIR / "data.json")
     script = ("@echo off\r\n"
               ":bekle\r\n"
               f'tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul\r\n'
@@ -2379,7 +2381,8 @@ class App:
         self.box(x1, y, x1 + w, y + self.px(170), self.color("panel"), 14)
         self.text(x1 + self.px(24), y + self.px(20), f"Yüklü sürüm {VERSION}", 22, True)
         self.text(x1 + self.px(24), y + self.px(58), "Güncellemeler GitHub Releases üzerinden denetlenir. "
-                  "Profilin, sürelerin, rozetlerin ve ayarların korunur.", 13, color=self.color("muted"),
+                  "Profilin, sürelerin, rozetlerin ve ayarların korunur. Yeni sürümü deneyip beğenmezsen "
+                  "İptal et ile eski sürüme ve verilerine dönersin.", 13, color=self.color("muted"),
                   wrap=w - self.px(48))
         y += self.px(190)
         state = self.update_state
@@ -2408,7 +2411,7 @@ class App:
         if (BACKUP_DIR / app_path().name).is_file():
             sure = self.confirm == "back"
             self.button("rollback", x1, end + self.px(16),
-                        "Emin misin? Tekrar tıkla" if sure else "Önceki sürüme dön",
+                        "Emin misin? Tekrar tıkla" if sure else "İptal et (eski sürüme dön)",
                         lambda: self.ask("back", self.rollback))
         return end + self.px(90)
 
@@ -2469,7 +2472,26 @@ class App:
         self.root.destroy()
 
     def rollback(self):
-        self.start_install(BACKUP_DIR / app_path().name, backup=False)
+        """Denemeyi bitirir: yedekten eski sürümü ve verileri geri yükler."""
+        backup = BACKUP_DIR / app_path().name
+        if not backup.is_file():
+            return self.say("Geri dönüş yedeği bulunamadı.")
+        self.save()  # deneme sürümünün verilerini kaydet
+        try:
+            if DATA_FILE.is_file():
+                shutil.copyfile(DATA_FILE, BACKUP_DIR / "deneme-verisi.json")
+            data_backup = BACKUP_DIR / "data.json"
+            if data_backup.is_file():
+                shutil.copyfile(data_backup, DATA_FILE)
+                data_backup.unlink(missing_ok=True)
+        except OSError as e:
+            return self.say(str(e))
+        try:
+            install_update(backup, backup=False)
+        except (OSError, ValueError) as e:
+            return self.say(str(e))
+        self.closed = True
+        self.root.destroy()
 
     # ----- Discord -----
     def poll_discord(self):
