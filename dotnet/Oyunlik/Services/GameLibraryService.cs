@@ -68,12 +68,17 @@ public class GameLibraryService
             LaunchPath = exePath,
             InstallDir = Path.GetDirectoryName(exePath),
         });
-        _store.SaveGames(Games);
-        GamesChanged?.Invoke();
+        SaveAndNotify();
     }
 
     public void Save()
     {
         _store.SaveGames(Games);
+    }
+
+    public void SaveAndNotify()
+    {
+        _store.SaveGames(Games);
+        GamesChanged?.Invoke();
     }
 }

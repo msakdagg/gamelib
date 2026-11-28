@@ -13,6 +13,7 @@
           <TextBlock Text="{Binding StatusText}" Classes="muted" VerticalAlignment="Bottom" Margin="0,0,0,8" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Button x:Name="AddGameButton" Classes="btn-primary" Content="&#65291; Oyun ekle" />
           <Button Classes="btn-ghost" Content="&#8635; Yeniden tara"
                   Command="{ReflectionBinding $parent[Window].DataContext.RescanCommand}" />
           <ToggleButton IsChecked="{Binding IsGrid}" Width="40" Height="36" Content="&#9638;" />

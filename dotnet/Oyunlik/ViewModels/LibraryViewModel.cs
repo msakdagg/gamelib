@@ -96,6 +96,13 @@ public partial class LibraryViewModel : ViewModelBase
         StatusText = TotalCount == 0 ? "Oyun bulunamadı" : $"{TotalCount} oyun";
     }
 
+    public void AddManual(string[] paths)
+    {
+        foreach (var path in paths)
+            _library.AddManual(path);
+        ApplyFilter();
+    }
+
     public void ToggleFavorite(GameViewModel game)
     {
         game.IsFavorite = !game.IsFavorite;

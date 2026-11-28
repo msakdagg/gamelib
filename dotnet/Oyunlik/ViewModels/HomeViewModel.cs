@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Oyunlik.Models;
 using Oyunlik.Services;
 
@@ -34,8 +35,16 @@ public partial class HomeViewModel : ViewModelBase
                 < 18 => "İyi günler",
                 _ => "İyi akşamlar",
             };
-            return part + ", oyuncu";
+            return part + ", " + _playerName;
         }
+    }
+
+    private string _playerName = "oyuncu";
+
+    public void SetPlayerName(string name)
+    {
+        _playerName = string.IsNullOrWhiteSpace(name) ? "oyuncu" : name.Trim();
+        OnPropertyChanged(nameof(WelcomeText));
     }
 
     [ObservableProperty]
@@ -43,6 +52,9 @@ public partial class HomeViewModel : ViewModelBase
 
     [ObservableProperty]
     private List<GameViewModel> _recent = [];
+
+    [ObservableProperty]
+    private List<GameViewModel> _libraryPreview = [];
 
     [ObservableProperty]
     private string _statsText = "0 oyun · 0 sa";
@@ -74,23 +86,32 @@ public partial class HomeViewModel : ViewModelBase
             .Select(g => new GameViewModel(g, _covers, _fetchEnabled(),
                 g => PlayRequested?.Invoke(g), g => OpenGameRequested?.Invoke(g))).ToList();
 
+        LibraryPreview = games
+            .Where(g => !Recent.Any(r => r.Id == g.Id))
+            .Take(12)
+            .Select(g => new GameViewModel(g, _covers, _fetchEnabled(),
+                g => PlayRequested?.Invoke(g), g => OpenGameRequested?.Invoke(g))).ToList();
+
         var totalHours = games.Sum(g => g.TotalSeconds) / 3600;
         StatsText = $"{games.Count} oyun · {totalHours} sa oynanış";
         HasGames = games.Count > 0;
         OnPropertyChanged(nameof(HasGames));
     }
 
-    public void PlayFeatured()
+    [RelayCommand]
+    private void PlayFeatured()
     {
         if (Featured is not null)
             PlayRequested?.Invoke(Featured);
     }
 
-    public void OpenFeatured()
+    [RelayCommand]
+    private void OpenFeatured()
     {
         if (Featured is not null)
             OpenGameRequested?.Invoke(Featured);
     }
 
-    public void GoLibrary() => GoLibraryRequested?.Invoke();
+    [RelayCommand]
+    private void GoLibrary() => GoLibraryRequested?.Invoke();
 }

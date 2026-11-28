@@ -42,6 +42,8 @@ public partial class GameViewModel : ObservableObject
     [RelayCommand]
     private void ToggleFavorite() => _favorite?.Invoke(this);
 
+    public void RefreshName() => OnPropertyChanged(nameof(Name));
+
     public string Id => Game.Id;
     public string Name => Game.Name;
     public string Source => Game.Source switch

@@ -35,6 +35,13 @@ public class AppSettings
     public bool FetchCovers { get; set; } = true;
 }
 
+public class Profile
+{
+    public string Name { get; set; } = "Oyuncu";
+    public string Bio { get; set; } = "";
+    public string? ShowcaseGameId { get; set; }
+}
+
 public class UpdateInfo
 {
     public string Tag { get; set; } = "";

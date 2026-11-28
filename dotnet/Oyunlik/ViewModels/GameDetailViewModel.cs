@@ -1,5 +1,6 @@
 using System;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Oyunlik.Models;
 using Oyunlik.Services;
 
@@ -24,17 +25,30 @@ public partial class GameDetailViewModel : ViewModelBase
     public GameViewModel Game { get; }
 
     public string InstallDir => Game.Game.InstallDir ?? "—";
+    public string LaunchPath => Game.Game.LaunchPath ?? Game.Game.InstallDir ?? "—";
     public string Version => Game.Game.Version ?? "Bilinmiyor";
     public bool CanLaunch => Game.IsSteam || !string.IsNullOrEmpty(Game.Game.LaunchPath);
+    public bool IsManual => Game.Game.Source == GameSource.Manual;
 
     [ObservableProperty]
     private string _runningText = "";
 
+    [ObservableProperty]
+    private bool _isEditing;
+
+    [ObservableProperty]
+    private string _editName = "";
+
+    [ObservableProperty]
+    private string _editDir = "";
+
     public event Action? GoBackRequested;
 
-    public void Back() => GoBackRequested?.Invoke();
+    [RelayCommand]
+    private void Back() => GoBackRequested?.Invoke();
 
-    public void Play()
+    [RelayCommand]
+    private void Play()
     {
         _tracker.Track(Game.Game, _launch);
         if (_launch.Launch(Game.Game))
@@ -48,13 +62,15 @@ public partial class GameDetailViewModel : ViewModelBase
         }
     }
 
-    public void ToggleFavorite()
+    [RelayCommand]
+    private void ToggleFavorite()
     {
         Game.IsFavorite = !Game.IsFavorite;
         _library.Save();
     }
 
-    public void OpenFolder()
+    [RelayCommand]
+    private void OpenFolder()
     {
         var dir = Game.Game.InstallDir;
         if (dir is null) return;
@@ -69,5 +85,33 @@ public partial class GameDetailViewModel : ViewModelBase
         catch (Exception)
         {
         }
+    }
+
+    [RelayCommand]
+    private void StartEdit()
+    {
+        EditName = Game.Game.Name;
+        EditDir = Game.Game.InstallDir ?? "";
+        IsEditing = true;
+    }
+
+    [RelayCommand]
+    private void CancelEdit() => IsEditing = false;
+
+    [RelayCommand]
+    private void SaveEdit()
+    {
+        var name = EditName.Trim();
+        if (name.Length == 0) return;
+        Game.Game.Name = name;
+        Game.Game.InstallDir = string.IsNullOrWhiteSpace(EditDir) ? null : EditDir.Trim();
+        if (IsManual && string.Equals(Game.Game.LaunchPath, Game.Game.InstallDir, StringComparison.OrdinalIgnoreCase))
+            Game.Game.LaunchPath = Game.Game.InstallDir;
+        _library.SaveAndNotify();
+        Game.RefreshName();
+        OnPropertyChanged(nameof(InstallDir));
+        OnPropertyChanged(nameof(LaunchPath));
+        IsEditing = false;
+        RunningText = "Kaydedildi";
     }
 }

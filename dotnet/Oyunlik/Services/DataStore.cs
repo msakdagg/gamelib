@@ -30,6 +30,7 @@ public class DataStore
 
     public string GamesPath => Path.Combine(DataDir, "games.json");
     public string SettingsPath => Path.Combine(DataDir, "settings.json");
+    public string ProfilePath => Path.Combine(DataDir, "profil.json");
     public string UpdateDir => Path.Combine(DataDir, "guncelleme");
     public string BackupDir => Path.Combine(DataDir, "yedek");
 
@@ -67,5 +68,23 @@ public class DataStore
     public void SaveSettings(AppSettings settings)
     {
         File.WriteAllText(SettingsPath, JsonSerializer.Serialize(settings, JsonOptions));
+    }
+
+    public Profile LoadProfile()
+    {
+        try
+        {
+            if (!File.Exists(ProfilePath)) return new Profile();
+            return JsonSerializer.Deserialize<Profile>(File.ReadAllText(ProfilePath), JsonOptions) ?? new Profile();
+        }
+        catch (Exception)
+        {
+            return new Profile();
+        }
+    }
+
+    public void SaveProfile(Profile profile)
+    {
+        File.WriteAllText(ProfilePath, JsonSerializer.Serialize(profile, JsonOptions));
     }
 }

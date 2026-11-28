@@ -7,7 +7,8 @@
         Title="Oyunlik"
         Width="1280" Height="780"
         MinWidth="1080" MinHeight="680"
-        WindowStartupLocation="CenterScreen">
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Display, Segoe UI, Arial">
 
   <Window.DataTemplates>
     <DataTemplate DataType="{x:Type vm:HomeViewModel}">
@@ -15,6 +16,9 @@
     </DataTemplate>
     <DataTemplate DataType="{x:Type vm:LibraryViewModel}">
       <views:LibraryPage />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ProfileViewModel}">
+      <views:ProfilePage />
     </DataTemplate>
     <DataTemplate DataType="{x:Type vm:GameDetailViewModel}">
       <views:GameDetailPage />

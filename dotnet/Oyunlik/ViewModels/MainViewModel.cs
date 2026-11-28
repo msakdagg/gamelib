@@ -13,6 +13,7 @@ public enum PageKey
 {
     Home,
     Library,
+    Profile,
     Downloads,
     Store,
     Settings,
@@ -52,12 +53,14 @@ public partial class MainViewModel : ViewModelBase
 
         Home = new HomeViewModel(library, covers, _launch, tracker, () => settings.FetchCovers);
         Library = new LibraryViewModel(library, covers, _launch, tracker, () => settings.FetchCovers);
+        Profile = new ProfileViewModel(library, covers, store, store.LoadProfile(), () => settings.FetchCovers);
         Settings = new SettingsViewModel(settings, store, library, updates);
 
         NavItems =
         [
             new NavItem(PageKey.Home, "\u2302", "Ana Sayfa"),
             new NavItem(PageKey.Library, "\u25A6", "Kütüphane"),
+            new NavItem(PageKey.Profile, "\u263A", "Profil"),
             new NavItem(PageKey.Downloads, "\u21E3", "İndirmeler"),
             new NavItem(PageKey.Store, "\u25C8", "Mağaza"),
             new NavItem(PageKey.Settings, "\u2699", "Ayarlar"),
@@ -65,6 +68,9 @@ public partial class MainViewModel : ViewModelBase
 
         Settings.AccentChanged += hex => ThemeManager.ApplyAccent(hex);
         ThemeManager.ApplyAccent(settings.Accent);
+
+        Home.SetPlayerName(Profile.Name);
+        Profile.NameChanged += name => Home.SetPlayerName(name);
 
         Home.PlayRequested += game => Library.Launch(game);
         Home.OpenGameRequested += OpenGame;
@@ -84,6 +90,7 @@ public partial class MainViewModel : ViewModelBase
 
     public HomeViewModel Home { get; }
     public LibraryViewModel Library { get; }
+    public ProfileViewModel Profile { get; }
     public SettingsViewModel Settings { get; }
     public GameDetailViewModel? Detail { get; private set; }
 
@@ -143,6 +150,7 @@ public partial class MainViewModel : ViewModelBase
             {
                 PageKey.Home => Home,
                 PageKey.Library => Library,
+                PageKey.Profile => Profile,
                 PageKey.Downloads => new PlaceholderViewModel("İndirmeler",
                     "Bu bölüm rework yol haritasında. Şimdilik tüm oyunların yüklü sayılır."),
                 PageKey.Store => new PlaceholderViewModel("Mağaza",
