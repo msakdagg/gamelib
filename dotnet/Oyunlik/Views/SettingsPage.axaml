@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Oyunlik.ViewModels"
+             x:Class="Oyunlik.Views.SettingsPage"
+             x:DataType="vm:SettingsViewModel">
+
+  <ScrollViewer>
+    <StackPanel Classes="page" Margin="26,20,26,26" Spacing="18" MaxWidth="760" HorizontalAlignment="Left">
+
+      <TextBlock Text="Ayarlar" Classes="h1" />
+
+      <!-- Görünüm -->
+      <Border Classes="card" Padding="22">
+        <StackPanel Spacing="14">
+          <TextBlock Text="Görünüm" Classes="h2" />
+          <TextBlock Text="Vurgu rengi" Classes="muted" />
+          <ItemsControl ItemsSource="{Binding Accents}">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <StackPanel Orientation="Horizontal" Spacing="10" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:SettingsViewModel+AccentOption">
+                <Button Width="40" Height="40" CornerRadius="999" BorderThickness="2"
+                        BorderBrush="{DynamicResource BorderBrush}" Background="{Binding Hex}"
+                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).Settings.SelectAccentCommand}"
+                        CommandParameter="{Binding}" ToolTip.Tip="{Binding Name}" />
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </Border>
+
+      <!-- Genel -->
+      <Border Classes="card" Padding="22">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Genel" Classes="h2" />
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="Oyun süresini takip et" />
+              <TextBlock Text="Çalışan oyunları saniyede bir denetler" Classes="muted" FontSize="12" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding TrackPlaytime}" />
+          </Grid>
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="Steam kapaklarını getir" />
+              <TextBlock Text="İnternete yalnızca kapak güncellemesi için bağlanır" Classes="muted" FontSize="12" />
+            </StackPanel>
+            <ToggleSwitch Grid.Column="1" IsChecked="{Binding FetchCovers}" />
+          </Grid>
+        </StackPanel>
+      </Border>
+
+      <!-- Güncelleme -->
+      <Border Classes="card" Padding="22">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Güncelleme" Classes="h2" />
+          <TextBlock Text="GitHub deposu (sahip/depo)" Classes="muted" FontSize="12" />
+          <TextBox Text="{Binding GithubRepo, Mode=TwoWay}" CornerRadius="10" />
+          <TextBlock Text="{Binding UpdateStatus}" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="btn-primary" Content="Güncellemeleri kontrol et"
+                    Command="{Binding CheckUpdatesCommand}" IsEnabled="{Binding !UpdateBusy}" />
+            <Button Classes="btn-ghost" Content="Kur ve yeniden başlat"
+                    Command="{Binding InstallCommand}" IsVisible="{Binding HasPendingUpdate}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Veri -->
+      <Border Classes="card" Padding="22">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Kütüphane ve veri" Classes="h2" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="btn-ghost" Content="&#8635; Platformları yeniden tara"
+                    Command="{Binding RescanGamesCommand}" />
+            <Button Classes="btn-ghost" Content="Veri klasörünü aç" Command="{Binding OpenDataFolderCommand}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Hakkında -->
+      <Border Classes="card" Padding="22">
+        <StackPanel Spacing="6">
+          <TextBlock Text="Hakkında" Classes="h2" />
+          <TextBlock Text="Oyunlik 2.5 — C# / Avalonia rework" Classes="muted" />
+          <TextBlock Text="Steam, Epic, GOG ve Ubisoft oyunlarını tek çatı altında toplar." Classes="muted" />
+        </StackPanel>
+      </Border>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

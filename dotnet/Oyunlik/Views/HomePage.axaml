@@ -1,0 +1,83 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Oyunlik.ViewModels"
+             x:Class="Oyunlik.Views.HomePage"
+             x:DataType="vm:HomeViewModel">
+
+  <ScrollViewer>
+    <StackPanel Classes="page" Margin="26,20,26,26" Spacing="22">
+
+      <StackPanel>
+        <TextBlock Text="{Binding WelcomeText}" Classes="h1" />
+        <TextBlock Text="{Binding StatsText}" Classes="muted" Margin="0,4,0,0" FontSize="14" />
+      </StackPanel>
+
+      <Border Classes="card" Padding="60,50" HorizontalAlignment="Center"
+              IsVisible="{Binding !HasGames}" Margin="0,60,0,0">
+        <StackPanel Spacing="10" HorizontalAlignment="Center">
+          <TextBlock Text="&#127918;" FontSize="52" HorizontalAlignment="Center" />
+          <TextBlock Text="Kütüphane henüz boş" Classes="h2" HorizontalAlignment="Center" />
+          <TextBlock Text="Steam, Epic, GOG ve Ubisoft oyunları otomatik taranır." Classes="muted"
+                     HorizontalAlignment="Center" />
+          <Button Classes="btn-primary" Content="Kütüphaneye git"
+                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectLibraryCommand}"
+                  Margin="0,12,0,0" HorizontalAlignment="Center" />
+        </StackPanel>
+      </Border>
+
+      <Border IsVisible="{Binding HasGames}" CornerRadius="18" ClipToBounds="True"
+              Height="360" MinHeight="300">
+        <Panel>
+          <Border Background="{DynamicResource FallbackCover}" />
+          <Image Source="{Binding Featured.HeroImage}" Stretch="UniformToFill"
+                 IsVisible="{Binding Featured.HeroImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Border Background="{DynamicResource HeroFade}" />
+          <StackPanel VerticalAlignment="Bottom" Margin="30,0,30,28" Spacing="12">
+            <TextBlock Text="ÖNE ÇIKAN" FontSize="12" FontWeight="Bold"
+                       Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Text="{Binding Featured.Name}" FontSize="40" FontWeight="Bold" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="16">
+              <Button Classes="btn-primary" Content="Hemen Oyna" Command="{Binding PlayFeaturedCommand}" />
+              <Button Classes="btn-ghost" Content="Detaylar" Command="{Binding OpenFeaturedCommand}" />
+            </StackPanel>
+          </StackPanel>
+        </Panel>
+      </Border>
+
+      <StackPanel IsVisible="{Binding HasGames}" Spacing="12">
+        <TextBlock Text="Son oynananlar" Classes="h2" />
+        <ItemsControl ItemsSource="{Binding Recent}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:GameViewModel">
+              <Button Command="{Binding OpenDetailsCommand}" Background="Transparent" Padding="0"
+                      BorderThickness="0" Margin="0,0,12,0">
+                <Border Classes="gamecard" Width="150">
+                  <StackPanel Spacing="8">
+                    <Border Height="210" CornerRadius="12" Background="{DynamicResource FallbackCover}">
+                      <Panel>
+                        <Image Source="{Binding CoverImage}" Stretch="UniformToFill"
+                               IsVisible="{Binding CoverImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                        <TextBlock Text="{Binding Name}" FontSize="24" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Padding="8"
+                                   IsVisible="{Binding CoverImage, Converter={x:Static ObjectConverters.IsNull}}" />
+                      </Panel>
+                    </Border>
+                    <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                </Border>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </StackPanel>
+
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
