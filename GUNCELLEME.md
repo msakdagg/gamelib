@@ -3,13 +3,13 @@
 ## 1. Exe derleme (Windows)
 
 1. Python 3.9+ kurulu olmali, ayrica `pip install pyinstaller pillow`
-2. `derle.bat` dosyasini calistirin (veya: `pyinstaller --onefile --noconsole --name Oyunlik launcher.pyw`)
+2. `derle.bat` dosyasini calistirin (veya: `pyinstaller --onefile --noconsole --name Oyunlik Gamelib.pyw`)
 3. Sonuc: `dist\Oyunlik.exe` - tek dosya, Python gerektirmez
 4. `logo.ico` dosyasini `Oyunlik.exe` ile ayni klasore koyun (masaustu kisayolu ve pencere ikonu icin)
 
 ## 2. Guncelleme kaynagini ayarlama
 
-`launcher.pyw` icinde:
+`Gamelib.pyw` icinde:
 
 ```python
 GITHUB_REPO = ""  # or. "kullanici/oyunlik"
