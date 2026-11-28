@@ -1,0 +1,93 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Oyunlik.ViewModels"
+        xmlns:views="using:Oyunlik.Views"
+        x:Class="Oyunlik.Views.MainWindow"
+        x:DataType="vm:MainViewModel"
+        Title="Oyunlik"
+        Width="1280" Height="780"
+        MinWidth="1080" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        FontFamily="Segoe UI Variable Display, Segoe UI, Arial">
+
+  <Window.DataTemplates>
+    <DataTemplate DataType="{x:Type vm:HomeViewModel}">
+      <views:HomePage />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:LibraryViewModel}">
+      <views:LibraryPage />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:ProfileViewModel}">
+      <views:ProfilePage />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:GameDetailViewModel}">
+      <views:GameDetailPage />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:SettingsViewModel}">
+      <views:SettingsPage />
+    </DataTemplate>
+    <DataTemplate DataType="{x:Type vm:PlaceholderViewModel}">
+      <views:PlaceholderPage />
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid ColumnDefinitions="Auto,*">
+    <!-- yan menü -->
+    <Border Grid.Column="0" Background="{DynamicResource SurfaceBrush}"
+            BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
+      <Grid RowDefinitions="Auto,*,Auto" Margin="0,18" Width="{Binding SidebarWidth}">
+        <StackPanel Grid.Row="0" Margin="18,0,18,18" Spacing="4">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentBrush}">
+              <TextBlock Text="O" FontSize="18" FontWeight="Bold" Foreground="White"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Text="Oyunlik" FontSize="18" FontWeight="Bold" VerticalAlignment="Center"
+                       IsVisible="{Binding SidebarExpanded}" />
+          </StackPanel>
+        </StackPanel>
+
+        <ListBox Grid.Row="1" x:Name="NavList" ItemsSource="{Binding NavItems}"
+                 SelectedItem="{Binding SelectedNav, Mode=TwoWay}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:NavItem">
+              <StackPanel Orientation="Horizontal" Spacing="12" Margin="14,0" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Icon}" FontSize="17" Width="24"
+                           HorizontalAlignment="Center" />
+                <TextBlock Text="{Binding Label}" FontSize="14" VerticalAlignment="Center"
+                           IsVisible="{ReflectionBinding $parent[Window].DataContext.SidebarExpanded}" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <StackPanel Grid.Row="2" Margin="18,0" Spacing="12">
+          <Button Classes="iconbtn" Command="{Binding ToggleSidebarCommand}"
+                  Content="{Binding Chevron}" />
+          <TextBlock Text="v2.6 · C# rework" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+                     IsVisible="{Binding SidebarExpanded}" />
+        </StackPanel>
+      </Grid>
+    </Border>
+
+    <!-- ana bölüm -->
+    <Grid Grid.Column="1" RowDefinitions="Auto,*">
+      <Border Grid.Row="0" Background="{DynamicResource SurfaceBrush}"
+              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="*,Auto" Margin="22,12">
+          <TextBox Grid.Column="0" Classes="searchbox" Watermark="Kütüphanede ara…"
+                   Text="{Binding SearchText, Mode=TwoWay}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Border Width="36" Height="36" CornerRadius="999" Background="{DynamicResource CardBrush}"
+                    BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+              <TextBlock Text="O" Foreground="{DynamicResource AccentBrush}" FontWeight="Bold"
+                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <TransitioningContentControl Grid.Row="1" x:Name="Pages" Content="{Binding CurrentPage}" />
+    </Grid>
+  </Grid>
+</Window>

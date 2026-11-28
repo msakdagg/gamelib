@@ -1,0 +1,74 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Oyunlik.ViewModels"
+             x:Class="Oyunlik.Views.GameDetailPage"
+             x:DataType="vm:GameDetailViewModel">
+
+  <ScrollViewer>
+    <StackPanel Classes="page">
+
+      <Border Height="330" MinHeight="260" ClipToBounds="True" CornerRadius="0,0,18,18">
+        <Panel>
+          <Border Background="{DynamicResource FallbackCover}" />
+          <Image Source="{Binding Game.HeroImage}" Stretch="UniformToFill"
+                 IsVisible="{Binding Game.HeroImage, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Border Background="{DynamicResource HeroFade}" />
+          <StackPanel VerticalAlignment="Bottom" Margin="30,0,30,26" Spacing="10">
+            <TextBlock Text="{Binding Game.Source}" FontSize="12" FontWeight="Bold"
+                       Foreground="{DynamicResource AccentBrush}" />
+            <TextBlock Text="{Binding Game.Name}" FontSize="38" FontWeight="Bold" TextWrapping="Wrap" />
+          </StackPanel>
+          <Button Classes="iconbtn" Content="&#8592;" Margin="22,18" VerticalAlignment="Top"
+                  HorizontalAlignment="Left" Command="{Binding BackCommand}" />
+        </Panel>
+      </Border>
+
+      <StackPanel Margin="30,22,30,30" Spacing="20">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Button Classes="btn-primary" Content="&#9654; Oynat" Command="{Binding PlayCommand}"
+                  IsVisible="{Binding CanLaunch}" />
+          <Button Classes="btn-ghost" Content="&#9825; Favori" Command="{Binding ToggleFavoriteCommand}" />
+          <Button Classes="btn-ghost" Content="Klasörü aç" Command="{Binding OpenFolderCommand}"
+                  IsVisible="{Binding CanLaunch}" />
+          <Button Classes="btn-ghost" Content="&#9998; Düzenle" Command="{Binding StartEditCommand}"
+                  IsVisible="{Binding !IsEditing}" />
+          <TextBlock Text="{Binding RunningText}" VerticalAlignment="Center" Classes="muted" />
+        </StackPanel>
+
+        <Border Classes="card" MaxWidth="860" HorizontalAlignment="Left" Padding="22"
+                IsVisible="{Binding IsEditing}">
+          <StackPanel Spacing="12">
+          <TextBlock Text="Oyun bilgilerini düzenle" Classes="h2" />
+          <StackPanel Spacing="2">
+            <TextBlock Text="Oyun adı" Classes="muted" FontSize="12" />
+            <TextBox Text="{Binding EditName, Mode=TwoWay}" CornerRadius="10" />
+          </StackPanel>
+          <StackPanel Spacing="2">
+            <TextBlock Text="Kurulum dizini / başlatma yolu" Classes="muted" FontSize="12" />
+            <TextBox Text="{Binding EditDir, Mode=TwoWay}" CornerRadius="10" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Classes="btn-primary" Content="Kaydet" Command="{Binding SaveEditCommand}" />
+            <Button Classes="btn-ghost" Content="Vazgeç" Command="{Binding CancelEditCommand}" />
+          </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <Border Classes="card" MaxWidth="860" HorizontalAlignment="Left">
+          <Grid ColumnDefinitions="*,*,*" RowDefinitions="Auto,Auto,Auto,Auto" Margin="8">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Kurulum dizini" Classes="muted" FontSize="12" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="{Binding InstallDir}" TextWrapping="Wrap" FontSize="13" />
+            <TextBlock Grid.Row="0" Grid.Column="1" Text="Sürüm" Classes="muted" FontSize="12" />
+            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Version}" FontSize="13" />
+            <TextBlock Grid.Row="0" Grid.Column="2" Text="Son oynanma" Classes="muted" FontSize="12" />
+            <TextBlock Grid.Row="1" Grid.Column="2" Text="{Binding Game.LastPlayedText}" FontSize="13" />
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Toplam süre" Classes="muted" FontSize="12" Margin="0,14,0,0" />
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="{Binding Game.PlaytimeText}" FontSize="13" />
+            <TextBlock Grid.Row="2" Grid.Column="1" Text="Platform" Classes="muted" FontSize="12" Margin="0,14,0,0" />
+            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding Game.Source}" FontSize="13" />
+          </Grid>
+        </Border>
+      </StackPanel>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
