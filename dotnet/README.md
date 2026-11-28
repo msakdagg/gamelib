@@ -5,10 +5,25 @@ Python (Tkinter) sürümünün .NET 8 + Avalonia 11 ile yeniden yazılmış, pre
 ## Windows'ta çalıştırma
 
 1. [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) kur
-2. `dotnet/Oyunlik` klasöründe:
+2. `dotnet` klasöründeki **`yayinla.bat`**'a çift tıkla → tek dosya `Oyunlik.exe` oluşur
+3. Elle yapmak istersen `dotnet/Oyunlik` klasöründe:
    - Geliştirme: `dotnet run`
    - Tek exe: `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true`
    - Sonuç: `bin/Release/net8.0/win-x64/publish/Oyunlik.exe`
+
+Not: csproj'ta `IncludeNativeLibrariesForSelfExtract` açık; exe native DLL'leri (Skia,
+HarfBuzz, GLES) içine gömer, tek başına her yere taşınabilir.
+
+## Sorun giderme
+
+- **Exe hiç açılmıyor / işlem askıda kalıyor**: Eski publish yöntemiyle oluşturduysan
+  exe, `libSkiaSharp.dll` / `libHarfBuzzSharp.dll` / `av_libglesv2.dll` dosyalarına
+  ihtiyaç duyar; sadece exe'yi taşımışsan Avalonia başlayamaz. `yayinla.bat` ile
+  yeniden yayınla (tek dosya, bağımsız).
+- Hata mesajını görmek için: `bin\Release\net8.0\win-x64\publish` klasöründe adres
+  çubuğuna `cmd` yazıp Enter'a bas, `Oyunlik.exe` çalıştır ve çıktıyı oku. Windows
+  Gezgininden çift tıklamak hatayı gizler.
+- Geliştirme sırasında pencere hiç açılmıyorsa `dotnet run` çıktısındaki ilk satırlara bak.
 
 ## Protokol karşılaması
 
