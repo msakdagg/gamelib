@@ -30,8 +30,14 @@ except ImportError:  # Windows dışı
 
 APP_ID = "oyunlik"  # güncelleme dosyası bu satırdan tanınır
 VERSION = "2.5"
+GITHUB_REPO = "msakdagg/gamelib"  # güncellemeler bu deponun GitHub Releases'inden denetlenir
 
 APP_FILE = Path(__file__).resolve()
+
+
+def app_path():
+    """Exe modunda exe'nin, kaynak modunda .pyw dosyasının yolunu döndürür."""
+    return Path(sys.executable).resolve() if getattr(sys, "frozen", False) else APP_FILE
 DATA_DIR = Path(os.getenv("APPDATA") or Path.home()) / "Oyunlik"
 DATA_FILE = DATA_DIR / "data.json"
 CACHE_FILE = DATA_DIR / "cache.json"
@@ -402,9 +408,12 @@ def duration(seconds):
 
 # ---------- Windows ile başlatma ve dosya konumu ----------
 def autostart_command():
+    target = app_path()
+    if getattr(sys, "frozen", False):
+        return f'"{target}"'
     program = Path(sys.executable)
     windowless = program.with_name("pythonw.exe")
-    return f'"{windowless if windowless.is_file() else program}" "{APP_FILE}"'
+    return f'"{windowless if windowless.is_file() else program}" "{target}"'
 
 
 def autostart_enabled():
@@ -435,7 +444,7 @@ def show_in_explorer(path):
 # ---------- logo ve kısayol ----------
 def find_logo():
     for name in LOGO_NAMES:
-        path = APP_FILE.with_name(name)
+        path = app_path().with_name(name)
         if path.is_file():
             return path
     return None
@@ -478,9 +487,15 @@ def create_shortcut(name="Oyunlik"):
     if os.name != "nt":
         raise OSError("Bu özellik yalnızca Windows'ta çalışır.")
     icon = logo_icon()
-    program = Path(sys.executable)
-    windowless = program.with_name("pythonw.exe")
-    program = windowless if windowless.is_file() else program
+    target = app_path()
+    args = ""
+    if getattr(sys, "frozen", False):
+        program = target
+    else:
+        program = Path(sys.executable)
+        windowless = program.with_name("pythonw.exe")
+        program = windowless if windowless.is_file() else program
+        args = f"$s.Arguments='\"{quote(target)}\"';"
 
     def quote(value):
         return str(value).replace("'", "''")
@@ -488,8 +503,8 @@ def create_shortcut(name="Oyunlik"):
     script = (
         "$s=(New-Object -ComObject WScript.Shell).CreateShortcut("
         f"(Join-Path ([Environment]::GetFolderPath('Desktop')) '{quote(name)}.lnk'));"
-        f"$s.TargetPath='{quote(program)}';$s.Arguments='\"{quote(APP_FILE)}\"';"
-        f"$s.WorkingDirectory='{quote(APP_FILE.parent)}';"
+        f"$s.TargetPath='{quote(program)}';" + args +
+        f"$s.WorkingDirectory='{quote(target.parent)}';"
         + (f"$s.IconLocation='{quote(icon)}';" if icon else "") + "$s.Save()")
     encoded = base64.b64encode(script.encode("utf-16-le")).decode()
     subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", encoded], check=True,
@@ -618,55 +633,66 @@ class DiscordPresence:
             self.wake.clear()
 
 
-# ---------- güncelleme ----------
+# ---------- güncelleme (GitHub Releases) ----------
 def version_number(text):
     return tuple(map(int, text.split(".")))
 
 
+def github_asset():
+    """Exe modunda exe'yi, kaynak modunda .pyw dosyasını güncelleme parçası yapar."""
+    return "Oyunlik.exe" if getattr(sys, "frozen", False) else APP_FILE.name
+
 
 BACKUP_DIR = DATA_DIR / "yedek"
-PREVIOUS = BACKUP_DIR / "onceki-surum.pyw"
+UPDATE_DIR = DATA_DIR / "guncelleme"
 
 
-def read_version(path):
-    """Dosya geçerli bir Oyunlik sürümüyse sürüm numarasını döndürür."""
+def check_update():
+    """GitHub Releases'teki güncel sürümü döndürür; uygulama güncelse None döndürür."""
+    if not GITHUB_REPO:
+        raise ValueError("Güncelleme kaynağı ayarlanmamış (GITHUB_REPO).")
+    data = json.loads(download(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))
+    tag = str(data.get("tag_name", "")).lstrip("vV")
+    if not tag:
+        raise ValueError("Sunucudan sürüm bilgisi okunamadı.")
     try:
-        if Path(path).stat().st_size > 5_000_000:
-            raise ValueError("Dosya beklenenden çok büyük.")
-        text = Path(path).read_text(encoding="utf-8-sig")
-        version = re.search(r'^VERSION = "(\d+(?:\.\d+)*)"', text, re.M)
-        if not re.search(r'^APP_ID = "oyunlik"', text, re.M) or not version:
-            raise ValueError("Bu dosya bir Oyunlik güncellemesi değil.")
-        compile(text, str(path), "exec")
-    except (OSError, UnicodeError, SyntaxError) as e:
-        raise ValueError(f"Dosya okunamadı ya da bozuk: {e}") from e
-    return version.group(1)
+        newer = version_number(tag) > version_number(VERSION)
+    except ValueError:
+        raise ValueError(f"Sürüm numarası okunamadı: {tag}")
+    return tag if newer else None
 
 
-def starts_ok(path):
-    """Yeni sürümü gizli pencereyle deneme amaçlı açar."""
-    try:
-        return subprocess.run([sys.executable, str(path), "--check"], capture_output=True,
-                              timeout=30).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+def fetch_update(tag):
+    """Belirtilen sürümün kurulum dosyasını indirir."""
+    url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/{github_asset()}"
+    content = download(url, limit=300_000_000)
+    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+    path = UPDATE_DIR / github_asset()
+    path.write_bytes(content)
+    return tag, path
 
 
-def install_update(source, target=APP_FILE, check=starts_ok):
-    """Yeni dosyayı dener, eskisini ve verileri yedekler, sonra yerine koyar."""
-    read_version(source)
-    temp = target.with_name(target.stem + ".yeni.pyw")
-    try:
-        shutil.copyfile(source, temp)
-        if not check(temp):
-            raise ValueError("Yeni sürüm açılış denemesini geçemedi. Mevcut sürüm korundu.")
+def install_update(source, backup=True):
+    """Yeni sürümü kurar: mevcut dosyayı yedekler, uygulama kapanınca değiştirip yeniden açar."""
+    target = app_path()
+    if backup:
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(target, PREVIOUS)
-        if DATA_FILE.is_file():
-            shutil.copyfile(DATA_FILE, BACKUP_DIR / "data-yedek.json")
-        os.replace(temp, target)
-    finally:
-        temp.unlink(missing_ok=True)
+        shutil.copyfile(target, BACKUP_DIR / target.name)
+    script = ("@echo off\r\n"
+              ":bekle\r\n"
+              f'tasklist /FI "PID eq {os.getpid()}" | find "{os.getpid()}" >nul\r\n'
+              "if not errorlevel 1 (\r\n"
+              "timeout /t 1 /nobreak >nul\r\n"
+              "goto bekle\r\n"
+              ")\r\n"
+              f'copy /y "{source}" "{target}"\r\n'
+              f'del "{source}"\r\n'
+              f'start "" "{target}"\r\n'
+              'del "%~f0"\r\n')
+    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+    bat = UPDATE_DIR / "kur.bat"
+    bat.write_bytes(script.encode("ascii"))
+    subprocess.Popen(["cmd", "/c", str(bat)], creationflags=0x08000000, cwd=str(UPDATE_DIR))
 
 
 # ---------- Steam kapakları ----------
@@ -874,7 +900,8 @@ class App:
         self.images, self.wanted, self.animated, self.fonts = {}, {}, [], {}
         self.entries, self.used = {}, set()
         self.render_job = self.load_job = self.anim_job = self.toast_job = None
-        self.toast, self.confirm, self.draft, self.pending_update = "", None, {}, None
+        self.toast, self.confirm, self.draft = "", None, {}
+        self.update_state, self.update_done, self.update_queue = None, None, queue.Queue()
         self.families, self.art_thread = None, None
         self.closed = self.art_again = False
         self.scanning = self.rescan = self.dirty = False
@@ -908,7 +935,7 @@ class App:
         self.request()
         root.after(50, self.scan)
         root.after(1000, self.track)
-        if not find_spec("PIL"):
+        if not getattr(sys, "frozen", False) and not find_spec("PIL"):
             self.say("Kapak resimleri için komut satırında: pip install pillow")
 
     # ----- temel -----
@@ -2342,68 +2369,98 @@ class App:
         y += self.px(12)
         self.box(x1, y, x1 + w, y + self.px(170), self.color("panel"), 14)
         self.text(x1 + self.px(24), y + self.px(20), f"Yüklü sürüm {VERSION}", 22, True)
-        self.text(x1 + self.px(24), y + self.px(58), "Yeni launcher.pyw dosyasını seç. Profilin, sürelerin, "
-                  "rozetlerin ve ayarların korunur. Dosya bilgisayarında kod çalıştırır; yalnızca "
-                  "güvendiğin kaynaktan aldığın güncellemeyi ekle.", 13, color=self.color("muted"),
+        self.text(x1 + self.px(24), y + self.px(58), "Güncellemeler GitHub Releases üzerinden denetlenir. "
+                  "Profilin, sürelerin, rozetlerin ve ayarların korunur.", 13, color=self.color("muted"),
                   wrap=w - self.px(48))
         y += self.px(190)
-        if self.pending_update:
-            path, new = self.pending_update
-            older = version_number(new) <= version_number(VERSION)
-            self.text(x1, y, f"Seçilen: sürüm {new}  ({Path(path).name})", 15, True, width=w)
-            if older:
-                self.text(x1, y + self.px(26), "Dikkat: bu dosya yüklü sürümden yeni değil.", 13,
-                          color="#ffcc4d")
-            end = self.button("install", x1, y + self.px(56), "Kur ve yeniden başlat",
-                              lambda: self.apply_update(path), "primary", height=44)
-            self.button("nope", end + self.px(10), y + self.px(56), "Vazgeç", self.cancel_update, height=44)
-            return y + self.px(110)
-        self.button("choose", x1, y, "Güncelleme dosyası seç…", self.pick_update, "primary", height=44)
-        if PREVIOUS.is_file():
+        state = self.update_state
+        if state is None:
+            end = self.button("check", x1, y, "Güncellemeleri kontrol et",
+                              self.start_update_check, "primary", height=44)
+        elif state[0] == "işliyor":
+            self.text(x1, y, state[1], 15, True)
+            end = y + self.px(30)
+        elif state[0] == "güncel":
+            self.text(x1, y, "Güncel sürümü kullanıyorsun.", 15, True)
+            end = y + self.px(30)
+        elif state[0] == "hata":
+            self.text(x1, y, state[1], 13, color="#ffcc4d", width=w)
+            end = self.button("check", x1, y + self.px(36), "Yeniden dene",
+                              self.start_update_check, "primary", height=44)
+        else:
+            self.text(x1, y, f"Sürüm {state[1]} indirildi.", 15, True)
+            end = self.button("install", x1, y + self.px(34), "Kur ve yeniden başlat",
+                              lambda: self.start_install(state[2]), "primary", height=44)
+            self.button("nope", end + self.px(10), y + self.px(34), "Vazgeç", self.reset_update, height=44)
+        if not GITHUB_REPO:
+            self.text(x1, end + self.px(14), "Güncelleme kaynağı ayarlanmamış: GITHUB_REPO değerini doldurun.",
+                      13, color="#ffcc4d", width=w)
+            end += self.px(14)
+        if (BACKUP_DIR / app_path().name).is_file():
             sure = self.confirm == "back"
-            self.button("rollback", x1, y + self.px(58),
+            self.button("rollback", x1, end + self.px(16),
                         "Emin misin? Tekrar tıkla" if sure else "Önceki sürüme dön",
                         lambda: self.ask("back", self.rollback))
-        return y + self.px(100)
+        return end + self.px(90)
 
-    def cancel_update(self):
-        self.pending_update = None
+    def reset_update(self):
+        self.update_state = None
         self.request()
 
-    def pick_update(self):
-        path = filedialog.askopenfilename(title="Güncelleme dosyası",
-                                          filetypes=[("Oyunlik güncellemesi", "*.pyw *.py")])
-        if path:
+    def start_update_check(self):
+        self.update_state = ("işliyor", "Sürüm kontrol ediliyor…")
+        self.request()
+        self.run_update_job(check_update, self.update_checked)
+
+    def update_checked(self, kind, value):
+        if kind == "error":
+            self.update_state = ("hata", f"Kontrol başarısız: {value}")
+        elif value:
+            self.update_state = ("işliyor", f"Sürüm {value} indiriliyor…")
+            self.run_update_job(lambda: fetch_update(value), self.update_downloaded)
+        else:
+            self.update_state = ("güncel",)
+        self.request()
+
+    def update_downloaded(self, kind, value):
+        if kind == "error":
+            self.update_state = ("hata", f"İndirme başarısız: {value}")
+        else:
+            self.update_state = ("hazır", value[0], value[1])
+        self.request()
+
+    def run_update_job(self, job, done):
+        self.update_done = done
+
+        def work():
             try:
-                self.pending_update = (path, read_version(path))
-            except ValueError as e:
-                self.say(str(e))
-        self.request()
+                self.update_queue.put(("ok", job()))
+            except Exception as e:
+                self.update_queue.put(("error", str(e)))
 
-    def rollback(self):
-        # Kurulum sırasında yedeğin üzerine yazılacağı için önce kopyasını alır.
-        copy = BACKUP_DIR / "geri-donus.pyw"
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(200, self.poll_update)
+
+    def poll_update(self):
         try:
-            shutil.copyfile(PREVIOUS, copy)
-        except OSError as e:
-            return self.say(str(e))
-        self.apply_update(copy)
+            kind, value = self.update_queue.get_nowait()
+        except queue.Empty:
+            return self.root.after(200, self.poll_update)
+        done, self.update_done = self.update_done, None
+        if done:
+            done(kind, value)
 
-    def apply_update(self, path):
+    def start_install(self, path, backup=True):
         self.save()
-        self.toast = "Güncelleme deneniyor…"
-        self.render()
-        self.root.update_idletasks()
         try:
-            install_update(path)
+            install_update(path, backup)
         except (OSError, ValueError) as e:
             return self.say(str(e))
-        try:
-            subprocess.Popen([sys.executable, str(APP_FILE)])
-        except OSError:
-            return self.say("Güncellendi. Uygulamayı kapatıp yeniden aç.")
         self.closed = True
         self.root.destroy()
+
+    def rollback(self):
+        self.start_install(BACKUP_DIR / app_path().name, backup=False)
 
     # ----- Discord -----
     def poll_discord(self):
