@@ -21,7 +21,7 @@ public class UpdateService
         _store = store;
     }
 
-    public const string AppVersion = "2.5";
+    public const string AppVersion = "2.6";
 
     private static HttpClient CreateClient()
     {

@@ -64,7 +64,7 @@
         <StackPanel Grid.Row="2" Margin="18,0" Spacing="12">
           <Button Classes="iconbtn" Command="{Binding ToggleSidebarCommand}"
                   Content="{Binding Chevron}" />
-          <TextBlock Text="v2.5 · C# rework" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
+          <TextBlock Text="v2.6 · C# rework" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"
                      IsVisible="{Binding SidebarExpanded}" />
         </StackPanel>
       </Grid>

@@ -87,7 +87,7 @@
       <Border Classes="card" Padding="22">
         <StackPanel Spacing="6">
           <TextBlock Text="Hakkında" Classes="h2" />
-          <TextBlock Text="Oyunlik 2.5 — C# / Avalonia rework" Classes="muted" />
+          <TextBlock Text="Oyunlik 2.6 — C# / Avalonia rework" Classes="muted" />
           <TextBlock Text="Steam, Epic, GOG ve Ubisoft oyunlarını tek çatı altında toplar." Classes="muted" />
         </StackPanel>
       </Border>
