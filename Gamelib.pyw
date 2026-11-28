@@ -668,13 +668,17 @@ def check_update():
 
 
 def fetch_update(tag):
-    """Belirtilen sürümün kurulum dosyasını indirir."""
-    url = f"https://github.com/{GITHUB_REPO}/releases/download/{tag}/{github_asset()}"
-    content = download(url, limit=300_000_000)
-    UPDATE_DIR.mkdir(parents=True, exist_ok=True)
-    path = UPDATE_DIR / github_asset()
-    path.write_bytes(content)
-    return tag, path
+    """Belirtilen sürümün kurulum dosyasını indirir; ek dosya adına bakmaz."""
+    suffix = ".exe" if getattr(sys, "frozen", False) else APP_FILE.suffix
+    data = json.loads(download(f"https://api.github.com/repos/{GITHUB_REPO}/releases/tags/{tag}"))
+    for asset in data.get("assets", []):
+        if str(asset.get("name", "")).lower().endswith(suffix):
+            content = download(asset["browser_download_url"], limit=300_000_000)
+            UPDATE_DIR.mkdir(parents=True, exist_ok=True)
+            path = UPDATE_DIR / github_asset()
+            path.write_bytes(content)
+            return tag, path
+    raise ValueError(f"Sürüm {tag} içinde kurulum dosyası bulunamadı.")
 
 
 def install_update(source, backup=True):
