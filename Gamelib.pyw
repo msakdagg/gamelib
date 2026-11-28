@@ -1,5 +1,5 @@
 """Oyunlik - Steam, Epic, GOG, Ubisoft ve elle eklenen oyunlar tek yerde.
-Sunucu gerektirmez; internet yalnızca güncel Steam kapakları için kullanılır (kapatılabilir). Windows + Python 3.9+. Kapak resimleri için: pip install pillow"""
+Sunucu gerektirmez; internet yalnızca güncel Steam kapakları, oyun bilgileri ve başarımlar için kullanılır (kapatılabilir). Windows + Python 3.9+. Kapak resimleri için: pip install pillow"""
 import base64
 import ctypes
 import json
@@ -19,7 +19,7 @@ import uuid
 from functools import lru_cache
 from importlib.util import find_spec
 from pathlib import Path
-from tkinter import colorchooser, filedialog, messagebox
+from tkinter import colorchooser, filedialog, messagebox, simpledialog
 from tkinter import font as tkfont
 from urllib.parse import quote
 
@@ -29,7 +29,7 @@ except ImportError:  # Windows dışı
     winreg = None
 
 APP_ID = "oyunlik"  # güncelleme dosyası bu satırdan tanınır
-VERSION = "2.5"
+VERSION = "2.6"
 
 APP_FILE = Path(__file__).resolve()
 DATA_DIR = Path(os.getenv("APPDATA") or Path.home()) / "Oyunlik"
@@ -151,15 +151,36 @@ def upgrade_settings(old):
     return {**DEFAULTS, **old}
 
 
+def day_key(offset=0):
+    """Bugünün veya offset gün öncekinin YIL-AY-GÜN anahtarı."""
+    return time.strftime("%Y-%m-%d", time.localtime(time.time() - offset * 86400))
+
+
+WEEKDAYS = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+MONTHS = ("Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
+          "Eylül", "Ekim", "Kasım", "Aralık")
+
+
+def date_text(ts):
+    if not ts:
+        return "—"
+    t = time.localtime(ts)
+    return f"{t.tm_mday:02d} {MONTHS[t.tm_mon - 1]} {t.tm_year}"
+
+
 def load_data():
     data = {"manual": [], "favorites": [], "hidden": [], "names": {}, "covers": {}, "settings": {},
             "profile": {}, "playtime": {}, "badges": {},
             "emulators": [], "kind": {}, "fixed": {}, "last_played": {}, "hero": {},
-            "folders": {}, "emojis": {}, "discord": {}, "discord_games": {}}
+            "folders": {}, "emojis": {}, "discord": {}, "discord_games": {},
+            "daily": {}, "progress": {}, "gameinfo": {}, "minfo": {},
+            "ach": {}, "ach_custom": {}}
     data.update(read_json(DATA_FILE, {}))
     data["settings"] = upgrade_settings(data["settings"])
     data["profile"] = {**PROFILE, **data["profile"]}
     data["discord"] = {**DISCORD, **data["discord"]}
+    for day in sorted(data["daily"])[:-400]:  # ISO tarih: sözlü sıralama eskiden yeniye
+        del data["daily"][day]
     return data
 
 
@@ -265,6 +286,12 @@ def scan_steam(root=None):
 
 
 def scan_epic(folder=None):
+    games = scan_epic_classic(folder) + scan_epic_new()
+    unique = {g["id"]: g for g in games}  # iki launcher da kuruluysa tekrarı önle
+    return list(unique.values())
+
+
+def scan_epic_classic(folder=None):
     folder = folder or Path(os.getenv("PROGRAMDATA", r"C:\ProgramData")) / "Epic/EpicGamesLauncher/Data/Manifests"
     games = []
     for item in folder.glob("*.item"):
@@ -285,6 +312,47 @@ def scan_epic(folder=None):
                               exe=str(Path(m["InstallLocation"]) / program) if program else ""))
         except (OSError, ValueError, KeyError):
             continue
+    return games
+
+
+def scan_epic_new():
+    """Yeni (eglv2) launcher: .item dosyası yok, oyunlar %LOCALAPPDATA%\\com.epicgames.eglv2
+    altında installations.jsonl günlüğü ve cache/prod/catalog-cache.json ile tutulur."""
+    base = Path(os.getenv("LOCALAPPDATA", "")) / "com.epicgames.eglv2"
+    log = base / "installations.jsonl"
+    if not log.is_file():
+        return []
+    catalog = {}
+    try:
+        cache = json.loads((base / "cache" / "prod" / "catalog-cache.json")
+                           .read_text(encoding="utf-8-sig"))
+        catalog = cache.get("items", {})
+    except (OSError, ValueError):
+        pass
+    installs = {}
+    for line in log.read_text("utf-8", "ignore").splitlines():
+        try:
+            m = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(m, dict) and m.get("installationId"):
+            installs[m["installationId"]] = m  # günlük dosyası: son satır güncel durumdur
+    games = []
+    for m in installs.values():
+        folder_path = m.get("dir") or ""
+        if not folder_path or m.get("parentInstallationId") or not Path(folder_path).is_dir():
+            continue  # parentInstallationId: ana oyunla kurulan DLC/ek paket
+        item = catalog.get(m.get("itemId") or "") or {}
+        item = item.get("item", {}) if isinstance(item, dict) else {}
+        cats = [c.get("path") for c in item.get("categories", []) if isinstance(c, dict)]
+        if cats and "games" not in cats:
+            continue
+        name = item.get("title") or Path(folder_path).name
+        app = next((r.get("appId") for r in (item.get("releaseInfo") or [])
+                    if isinstance(r, dict) and r.get("appId")), m.get("artifactId") or "")
+        ident = quote(f'{m.get("namespace", "")}:{m.get("itemId", "")}:{app}', safe="")
+        url = f"com.epicgames.launcher://apps/{ident}?action=launch&silent=true"
+        games.append(game("Epic", app or m["installationId"][:12], name, url, folder=folder_path))
     return games
 
 
@@ -768,6 +836,94 @@ def fetch_art(wanted, index, results):
         results.put(("", None))
 
 
+# ---------- oyun bilgisi ve başarımlar ----------
+INFO_AGE = 7 * 24 * 3600  # mağaza bilgisi haftada bir tazelenir
+ACH_AGE = 6 * 3600  # başarımlar 6 saatte bir
+
+
+def steam_id():
+    """En son kullanılan Steam hesabının kimliği (başarımlar için)."""
+    try:
+        text = (steam_root() / "config" / "loginusers.vdf").read_text("utf-8", "ignore")
+    except OSError:
+        return None
+    users = parse_vdf(text).get("users", {})
+    recent = [sid for sid, info in users.items() if str(info.get("mostrecent", "")) == "1"]
+    return (recent or list(users) or [None])[0]
+
+
+def xml_text(chunk):
+    chunk = chunk.strip()
+    if chunk.startswith("<![CDATA[") and chunk.endswith("]]>"):
+        chunk = chunk[9:-3]
+    return chunk
+
+
+def fetch_steam_achievements(sid, appid):
+    """Topluluk profil sayfasından başarımlar; profil herkese açık olmalı."""
+    xml = download(f"https://steamcommunity.com/profiles/{sid}/stats/{appid}?xml=1") \
+        .decode("utf-8", "ignore")
+    if "<achievement>" not in xml:
+        raise ValueError("başarım listesi alınamadı")
+    items = []
+    for block in re.findall(r"<achievement>(.*?)</achievement>", xml, re.S):
+        api = re.search(r"<apiname>(.*?)</apiname>", block, re.S)
+        name = re.search(r"<name>(.*?)</name>", block, re.S)
+        if not (api and name):
+            continue
+        closed = re.search(r"<closed>(\d)</closed>", block)
+        when = re.search(r"<unlock>(\d+)</unlock>", block)
+        items.append({"id": xml_text(api.group(1)), "name": xml_text(name.group(1)),
+                      "got": bool(closed and closed.group(1) == "1"),
+                      "ts": int(when.group(1)) if when else 0})
+    return items
+
+
+def fetch_steam_info(appid):
+    """Mağazadan açıklama, tür, çıkış tarihi, geliştirici ve ekran görüntüleri."""
+    reply = json.loads(download(f"https://store.steampowered.com/api/appdetails"
+                                f"?appids={appid}&l=english&cc=US"))
+    data = (reply.get(str(appid)) or {}).get("data") or {}
+    shots = [s.get("path_thumbnail", "") for s in data.get("screenshots", [])[:8]]
+    return {"desc": data.get("short_description", ""),
+            "genre": ", ".join(x.get("description", "") for x in data.get("genres", [])[:4]),
+            "release": data.get("release_date", {}).get("date", ""),
+            "developer": ", ".join(data.get("developers", [])),
+            "publisher": ", ".join(data.get("publishers", []))}, shots
+
+
+def fetch_game_data(wanted, sid, results):
+    """Arka planda çalışır; wanted: [(oyun kimliği, ad, Steam no|None, bilgi isteniyor, başarım isteniyor)]."""
+    for gid, name, appid, need_info, need_ach in wanted:
+        try:
+            if need_info:
+                real = appid or search_appid(name)
+                if real:
+                    if not appid:
+                        time.sleep(0.3)
+                    info, shots = fetch_steam_info(real)
+                    paths = []
+                    for n, url in enumerate(shots):
+                        path = art_path(gid, f"shot{n}")
+                        try:
+                            content = download(url)
+                        except (OSError, ValueError):
+                            continue
+                        if content[:3] == b"\xff\xd8\xff" or content[:4] == b"\x89PNG":
+                            temp = path.with_suffix(".tmp")
+                            temp.write_bytes(content)
+                            os.replace(temp, path)
+                            paths.append(str(path))
+                    info["screens"] = paths
+                    results.put(("info", gid, info))
+            if need_ach and sid:
+                real = appid or search_appid(name)
+                if real:
+                    results.put(("ach", gid, fetch_steam_achievements(sid, real)))
+        except Exception:  # tek oyunun verisi gelmezse diğerleri etkilenmesin
+            continue
+
+
 # ---------- resimler ----------
 def load_frames(path, width, height, radius, bg, mode="", limit=60):
     """Resmi ya da GIF'i karelere çevirir: [(görüntü, süre_ms)].
@@ -847,7 +1003,7 @@ def readable(color):
     return "#101014" if r * 0.3 + g * 0.6 + b * 0.1 > 140 else "#ffffff"
 
 
-NAV = [("library", "▦", "Kütüphane"), ("programs", "❖", "Programlar"), ("profile", "☺", "Profil"),
+NAV = [("home", "\u2302", "Ana Sayfa"), ("library", "▦", "Kütüphane"), ("programs", "❖", "Programlar"), ("profile", "☺", "Profil"),
        ("discord", "◆", "Discord"), ("settings", "⚙", "Görünüm"),
        ("update", "⬆", "Güncelle")]
 
@@ -868,7 +1024,7 @@ class App:
         self.data = load_data()
         self.games = read_json(CACHE_FILE, [])  # son tarama: pencere bununla anında dolar
         self.art = read_json(ART_FILE, {})
-        self.page, self.filter, self.selected = "library", "Tümü", None
+        self.page, self.filter, self.selected = "home", "Tümü", None
         self.scroll = self.max_scroll = 0
         self.hits, self.hover, self.shown = [], None, []
         self.images, self.wanted, self.animated, self.fonts = {}, {}, [], {}
@@ -885,6 +1041,8 @@ class App:
         self.fitted, self.latest = {}, {}  # kısaltılmış yazılar; her resmin son çizilen hali
         self.resizing, self.resize_job, self.last_size = False, None, None
         self.results, self.art_results = queue.Queue(), queue.Queue()
+        self.info_results, self.data_thread = queue.Queue(), None
+        self.bump, self.bump_job, self.bump_seen = {}, None, set()  # buton büyüme animasyonları
         self.scale = root.winfo_fpixels("1i") / 96
         root.geometry(f"{self.px(1180)}x{self.px(760)}")
         root.minsize(self.px(820), self.px(540))
@@ -900,7 +1058,7 @@ class App:
         root.bind_all("<FocusIn>", self.on_focus)
         root.bind("<F5>", lambda e: self.scan())
         root.protocol("WM_DELETE_WINDOW", self.close)
-        root.bind("<Escape>", lambda e: self.go("library"))
+        root.bind("<Escape>", lambda e: self.go("home"))
         root.report_callback_exception = self.report
         self.entry("search").trace_add("write", lambda *_: self.reset_scroll())
         self.entries["search"][0].bind("<Return>", lambda e: self.shown and self.go("game", self.shown[0]))
@@ -992,6 +1150,10 @@ class App:
             self.entry("dc_details").set(mine.get("details", ""))
             self.entry("dc_state").set(mine.get("state", ""))
             self.entry("dc_app").set(mine.get("client_id", ""))
+            info = self.data["minfo"].get(selected["id"], {})
+            for key in ("desc", "genre", "release", "dev", "version"):
+                self.entry("info_" + key).set(info.get(key, ""))
+            self.update_game_data()
         if page == "discord":
             d = self.data["discord"]
             self.entry("dc_id").set(d["client_id"])
@@ -1226,6 +1388,37 @@ class App:
                 self.canvas.itemconfigure(item, image=image)
         self.anim_job = self.root.after(delay, self.animate, index + 1)
 
+    # ----- yumuşak animasyonlar -----
+    def grow(self, key, target):
+        """0-1 arasında yumuşak geçiş değeri; fare gelince/gidince butonları büyütür."""
+        cur = self.bump.get(key, 0.0)
+        if abs(target - cur) < 0.02:
+            self.bump.pop(key, None)
+            return target
+        cur += (target - cur) * 0.28
+        self.bump_seen.add(key)
+        self.bump[key] = cur
+        self.pump()
+        return cur
+
+    def pump(self):
+        if not self.bump_job and not self.closed:
+            self.bump_job = self.root.after(16, self.bump_step)
+
+    def bump_step(self):
+        self.bump_job = None
+        self.request()
+
+    def play_button(self, key, x, y, label, command, w, h=46, size=14):
+        """Oyna düğmesi: fare üstüne gelince yumuşakça büyür."""
+        pad = self.px(10)
+        over = self.area(key, x - pad, y - pad, x + w + pad, y + h + pad, command)
+        t = self.grow(key, 1.0 if over else 0.0)
+        gw, gh = w * 0.06 * t, h * 0.06 * t
+        fill = mix(self.color("accent"), "#ffffff", 0.18) if over else self.color("accent")
+        self.box(x - gw / 2, y - gh / 2, x + w + gw / 2, y + h + gh / 2, fill, 8)
+        self.text(x + w / 2, y + h / 2, label, size, True, readable(fill), "center", w)
+
     # ----- ana çizim -----
     def render(self):
         if self.render_job:
@@ -1234,6 +1427,7 @@ class App:
         c, s = self.canvas, self.data["settings"]
         c.delete("ui")
         self.hits, self.animated, self.used = [], [], set()
+        self.bump_seen = set()
         self.wanted.clear()  # güncel yerleşimin ihtiyaçları aşağıda yeniden eklenir
         width = max(c.winfo_width(), self.px(820))
         height = max(c.winfo_height(), self.px(540))
@@ -1273,12 +1467,15 @@ class App:
             self.anim_job = self.root.after(100, self.animate)
         if self.page == "discord" and not self.poll_job:  # bağlantı durumu canlı görünsün
             self.poll_job = self.root.after(1500, self.poll_discord)
+        self.bump = {k: v for k, v in self.bump.items() if k in self.bump_seen}
+        if self.bump and not self.bump_job:  # animasyon bitene kadar yumuşakça çiz
+            self.bump_job = self.root.after(16, self.bump_step)
 
     def header(self, x1, x2):
         y = self.px(16)
         if self.page != "library":
-            titles = {"game": "Ayrıntılar", "programs": "Programlar", "add": "Oyun ekle",
-                      "profile": "Profil", "edit": "Profili düzenle",
+            titles = {"home": "Ana Sayfa", "game": "Ayrıntılar", "programs": "Programlar",
+                      "add": "Oyun ekle", "profile": "Profil", "edit": "Profili düzenle",
                       "discord": "Discord", "settings": "Görünüm", "update": "Güncelleme"}
             x = x1
             if self.page in ("game", "edit", "add"):
@@ -1427,6 +1624,181 @@ class App:
         if not self.image(self.cover(g), x, y, w, h, radius):
             self.placeholder(g, x, y, w, h, radius)
 
+    # ----- ana sayfa -----
+    def page_home(self, x1, x2, y, top, height):
+        s, p = self.data["settings"], self.data["profile"]
+        w = int(x2 - x1)
+        y += self.px(12)
+        t = time.localtime()
+        greet = "Günaydın" if t.tm_hour < 12 else ("İyi günler" if t.tm_hour < 18 else "İyi akşamlar")
+        self.text(x1, y, f"{greet}, {p['name']}", 24, True, width=w - self.px(280))
+        self.text(x2, y + self.px(16), f"{t.tm_mday} {MONTHS[t.tm_mon - 1]} {t.tm_year} · "
+                  f"{WEEKDAYS[t.tm_wday]}", 12, color=self.color("muted"), anchor="ne")
+        y += self.px(58)
+        daily = self.data["daily"].get(day_key(), {})
+        stats = self.stats()
+        got, total = self.ach_count()
+        tiles = [(str(stats["games"]), "Oyun"), (duration(self.total_time()), "Toplam süre"),
+                 (duration(daily.get("total", 0)), "Bugün"), (f"{self.streak()} gün", "Seri"),
+                 (f"{got}/{total}" if total else "—", "Başarım")]
+        tw = (w - self.px(12) * (len(tiles) - 1)) / len(tiles)
+        for n, (value, label) in enumerate(tiles):
+            x = x1 + n * (tw + self.px(12))
+            self.box(x, y, x + tw, y + self.px(76), s["panel"], 10)
+            self.text(x + self.px(16), y + self.px(14), value, 21, True, width=tw - self.px(24))
+            self.text(x + self.px(16), y + self.px(48), label, 12, color=self.color("muted"))
+        y += self.px(104)
+        totals = [self.data["daily"].get(day_key(d), {}).get("total", 0) for d in range(13, -1, -1)]
+        self.text(x1, y, "Son 14 gün", 16, True)
+        y = self.bars_chart(x1, x2, y + self.px(30), totals) + self.px(28)
+        y = self.calendar(x1, x2, y) + self.px(28)
+        y = self.top_games(x1, x2, y) + self.px(24)
+        y = self.continue_row(x1, x2, y) + self.px(24)
+        return self.recent_ach(x1, x2, y)
+
+    def compact(self, seconds):
+        if seconds >= 3600:
+            text = f"{seconds / 3600:.1f}".rstrip("0").rstrip(".").replace(".", ",")
+            return text + " sa"
+        return f"{seconds // 60} dk"
+
+    def bars_chart(self, x1, x2, y, totals, label_every=1):
+        """Günlük oynama sütun grafiği; alt kenarını döndürür."""
+        h = self.px(110)
+        gap = self.px(5)
+        bw = (x2 - x1 - gap * (len(totals) - 1)) / len(totals)
+        base = y + h
+        peak = max(totals) or 1
+        self.box(x1, base, x2, base + self.px(1), self.color("hover"), 0)
+        for n, total in enumerate(totals):
+            bx = x1 + n * (bw + gap)
+            if total:
+                bh = max(self.px(3), h * total / peak)
+                self.box(bx, base - bh, bx + bw, base, self.data["settings"]["accent"], 4)
+                self.text(bx + bw / 2, base - bh - self.px(9), self.compact(total), 9,
+                          color=self.color("muted"), anchor="center")
+            if len(totals) <= 14 or n % label_every == 0:
+                ts = time.localtime(time.time() - (len(totals) - 1 - n) * 86400)
+                self.text(bx + bw / 2, base + self.px(12), WEEKDAYS[ts.tm_wday], 9,
+                          color=self.color("muted"), anchor="center")
+        return base + self.px(26)
+
+    def calendar(self, x1, x2, y):
+        """Son 5 haftanın günlük oynama ısı haritası."""
+        self.text(x1, y, "Oynama takvimi", 16, True)
+        self.text(x2, y + self.px(3), "Koyu renk = çok oynanan gün", 11, color=self.color("muted"),
+                  anchor="ne")
+        y += self.px(32)
+        cell = min(self.px(34), (x2 - x1 - self.px(6) * 6) / 7)
+        gap = self.px(6)
+        peak = max((v.get("total", 0) for v in self.data["daily"].values()), default=0) or 1
+        first = time.localtime(time.time() - 34 * 86400)
+        offset = 34 + first.tm_wday  # ızgarayı Pazartesi'ye hizala
+        for col, name in enumerate(WEEKDAYS):
+            self.text(x1 + col * (cell + gap) + cell / 2, y + self.px(6), name, 9,
+                      color=self.color("muted"), anchor="center")
+        y += self.px(20)
+        for d in range(offset, -1, -1):
+            ts = time.localtime(time.time() - d * 86400)
+            index = offset - d
+            x = x1 + ts.tm_wday * (cell + gap)
+            cy = y + (index // 7) * (cell + gap)
+            total = self.data["daily"].get(time.strftime("%Y-%m-%d", ts), {}).get("total", 0)
+            fill = mix(self.data["settings"]["bg"], self.data["settings"]["accent"],
+                       0.12 + 0.78 * (total / peak)) if total else self.color("hover")
+            self.box(x, cy, x + cell, cy + cell, fill, 6)
+            color = readable(fill) if total > peak * 0.4 else self.color("muted")
+            self.text(x + cell / 2, cy + cell / 2, str(ts.tm_mday), 9, False, color, "center")
+        rows = offset // 7 + 1
+        return y + rows * (cell + gap) + self.px(12)
+
+    def top_games(self, x1, x2, y):
+        self.text(x1, y, "En çok oynananlar", 16, True)
+        y += self.px(30)
+        games = sorted(self.playable(), key=self.seconds, reverse=True)[:6]
+        if not games:
+            self.text(x1, y, "Henüz oyun yok.", 12, color=self.color("muted"))
+            return y + self.px(26)
+        peak = max(self.seconds(g) for g in games) or 1
+        s = self.data["settings"]
+        label_w = min(self.px(190), (x2 - x1) * 0.3)
+        for g in games:
+            secs = self.seconds(g)
+            self.area(f"top:{g['id']}", x1, y, x2, y + self.px(38), lambda g=g: self.go("game", g), g)
+            self.text(x1 + self.px(4), y + self.px(19), self.name(g), 12, True, anchor="w",
+                      width=label_w - self.px(10))
+            barx1, barx2 = x1 + label_w + self.px(12), x2 - self.px(96)
+            self.box(barx1, y + self.px(9), barx2, y + self.px(29), self.color("hover"), 5)
+            if secs:
+                fill = mix(self.color("hover"), s["accent"], 0.25 + 0.6 * secs / peak)
+                self.box(barx1, y + self.px(9),
+                         barx1 + max(self.px(10), (barx2 - barx1) * secs / peak), y + self.px(29),
+                         fill, 5)
+            self.text(x2 - self.px(8), y + self.px(19), duration(secs), 12,
+                      color=self.color("muted"), anchor="e")
+            y += self.px(44)
+        return y + self.px(6)
+
+    def continue_row(self, x1, x2, y):
+        games = sorted((g for g in self.playable() if self.last_played(g)),
+                       key=self.last_played, reverse=True)[:5]
+        if not games:
+            return y
+        self.text(x1, y, "Devam et", 16, True)
+        y += self.px(30)
+        ch = self.px(150)
+        cw = ch * 2 // 3
+        gap = self.px(12)
+        for g in games:
+            self.area(f"cont:{g['id']}", x1, y, x1 + cw, y + ch, lambda g=g: self.go("game", g), g)
+            self.picture(g, x1, y, cw, ch, 10)
+            x1 += cw + gap
+        return y + ch + self.px(10)
+
+    def recent_ach(self, x1, x2, y):
+        rows = []
+        for g in self.playable():
+            for a in self.data["ach"].get(g["id"], {}).get("items", []):
+                if a.get("got"):
+                    rows.append((a.get("ts", 0), g, a))
+            for a in self.data["ach_custom"].get(g["id"], []):
+                if a.get("got") and a.get("ts"):
+                    rows.append((a["ts"], g, a))
+        if not rows:
+            return y
+        self.text(x1, y, "Son başarımlar", 16, True)
+        y += self.px(30)
+        for ts, g, a in sorted(rows, key=lambda r: -r[0])[:6]:
+            self.area(f"rach:{g['id']}:{a['id']}", x1, y, x2, y + self.px(34),
+                      lambda g=g: self.go("game", g), g)
+            self.text(x1 + self.px(4), y + self.px(17), "🏆", 13, anchor="w")
+            self.text(x1 + self.px(32), y + self.px(17), self.name(g), 12, True, anchor="w",
+                      width=(x2 - x1) * 0.32)
+            self.text(x1 + self.px(32) + (x2 - x1) * 0.34, y + self.px(17), a["name"], 12,
+                      color=self.color("muted"), anchor="w", width=(x2 - x1) * 0.44)
+            self.text(x2 - self.px(4), y + self.px(17), date_text(ts), 11,
+                      color=self.color("muted"), anchor="e")
+            y += self.px(38)
+        return y + self.px(10)
+
+    def streak(self):
+        days = self.data["daily"]
+        n, d = 0, 0 if days.get(day_key(), {}).get("total", 0) >= 60 else 1
+        while days.get(day_key(d), {}).get("total", 0) >= 60:
+            n, d = n + 1, d + 1
+        return n
+
+    def ach_count(self):
+        got = total = 0
+        for gid in set(list(self.data["ach"]) + list(self.data["ach_custom"])):
+            items = self.data["ach"].get(gid, {}).get("items", [])
+            got += sum(1 for a in items if a.get("got"))
+            total += len(items)
+            custom = self.data["ach_custom"].get(gid, [])
+            got += sum(1 for a in custom if a.get("got"))
+            total += len(custom)
+        return got, total
+
     # ----- kütüphane sayfası -----
     def page_library(self, x1, x2, y, top, height):
         s = self.data["settings"]
@@ -1539,16 +1911,16 @@ class App:
         self.text(tx, y + self.px(92), label, 11, True, white)
         self.text(tx, y + self.px(112), self.name(g), 34, True, white, width=w - self.px(260))
         self.text(tx, y + self.px(162), f"{g['source']}  •  {self.played(g)}", 13, color=white)
-        end = self.button("hero:play", tx, y + self.px(196), "▶  OYNA", lambda: self.launch(g),
-                          "primary", self.px(150), 46, 14)
-        self.button("hero:info", end + self.px(10), y + self.px(196), "Ayrıntılar",
+        self.play_button("hero:play", tx, y + self.px(196), "▶  OYNA", lambda: self.launch(g),
+                         self.px(150), 46, 14)
+        self.button("hero:info", tx + self.px(162), y + self.px(196), "Ayrıntılar",
                     lambda: self.go("game", g), height=46)
         return y + h
 
     def card(self, g, x, y, w, h, art_h, favorites):
         s, key = self.data["settings"], "card:" + g["id"]
         over = self.hover in (key, key + ":play")
-        lift = self.px(4) if over else 0
+        lift = self.px(6) * self.grow(key, 1.0 if over else 0.0)  # yumuşak yükselme
         self.area(key, x, y, x + w, y + h, lambda: self.go("game", g), g)
         self.picture(g, x, y - lift, w, art_h)
         if g["id"] in favorites:
@@ -1772,8 +2144,8 @@ class App:
         self.text(x, y, self.name(g), 30, True, width=x2 - x)
         self.text(x, y + self.px(46), f"{g['source']}  •  {self.played(g)}", 14,
                   color=self.color("muted"), width=x2 - x)
-        self.button("play", x, y + self.px(78), "▶  AÇ" if program else "▶  OYNA",
-                    lambda: self.launch(g), "primary", self.px(200), 48, 15)
+        self.play_button("play", x, y + self.px(78), "▶  AÇ" if program else "▶  OYNA",
+                         lambda: self.launch(g), self.px(200), 48, 15)
         favorite = gid in self.data["favorites"]
         shown = self.data["profile"]["showcase"] == gid
         buttons = [("folderopen", "Dosya konumunu aç", lambda: self.open_location(g)),
@@ -1797,7 +2169,9 @@ class App:
         y = max(y + ch, end) + self.px(32)
 
         if not program:
+            y = self.info_section(g, x1, x2, y, top)
             y = self.time_section(g, x1, x2, y, top)
+            y = self.ach_section(g, x1, x2, y, top)
             y = self.hero_section(g, x1, x2, y)
             y = self.discord_section(g, x1, x2, y, top)
 
@@ -1837,7 +2211,13 @@ class App:
                    ("own", "Yalnızca launcher saysın", lambda: self.launcher_time(g))]
         if fixed:
             buttons.append(("auto", "Otomatiğe dön", lambda: self.auto_time(g), "ghost"))
-        return self.flow(x1, y + self.px(50), x2, buttons) + self.px(32)
+        y = self.flow(x1, y + self.px(50), x2, buttons) + self.px(28)
+        totals = [self.data["daily"].get(day_key(d), {}).get("games", {}).get(g["id"], 0)
+                  for d in range(29, -1, -1)]
+        if any(totals):
+            self.text(x1, y, "Son 30 günde bu oyun", 16, True)
+            y = self.bars_chart(x1, x2, y + self.px(30), totals, label_every=7) + self.px(20)
+        return y + self.px(12)
 
     def hero_section(self, g, x1, x2, y):
         self.text(x1, y, "“Kaldığın yerden devam et” afişi", 16, True)
@@ -1922,6 +2302,200 @@ class App:
             self.data["last_played"][gid] = time.time()
             self.say("Sayaç başladı. Launcher açık kaldıkça sayar.")
         self.refresh()
+
+    # ----- oyun bilgileri, durum ve başarımlar -----
+    def info_section(self, g, x1, x2, y, top):
+        gid = g["id"]
+        manual = self.data["minfo"].get(gid, {})
+        fetched = self.data["gameinfo"].get(gid, {})
+        w = int(x2 - x1)
+        self.text(x1, y, "Oyun bilgileri", 16, True)
+        if manual:
+            self.text(x2, y + self.px(3), "Elle girilen bilgiler Steam'i geçer", 11,
+                      color=self.color("muted"), anchor="ne")
+        y += self.px(30)
+        desc = manual.get("desc") or fetched.get("desc", "")
+        if desc:
+            y = self.note(x1, y, desc, w, 12) + self.px(10)
+        rows = [("Tür", manual.get("genre") or fetched.get("genre", "")),
+                ("Çıkış tarihi", manual.get("release") or fetched.get("release", "")),
+                ("Geliştirici", manual.get("dev") or fetched.get("developer", "")),
+                ("Yayıncı", fetched.get("publisher", "")),
+                ("Sürüm", manual.get("version", ""))]
+        shown = [r for r in rows if r[1]]
+        for n, (label, value) in enumerate(shown):
+            ly = y + n * self.px(26)
+            self.text(x1, ly, label, 12, True, self.color("muted"))
+            offset = self.measure(self.font(12, True))(label + "  ")
+            self.text(x1 + offset, ly, value, 12, width=w - offset - self.px(8))
+        y += self.px(26) * len(shown) + self.px(14)
+        progress = self.data["progress"].get(gid, {})
+        if progress.get("finished"):
+            durum = f"✓ Tamamlandı · {date_text(progress['finished'])}"
+            color = self.color("accent")
+        elif progress.get("started"):
+            durum = f"● Başlandı · {date_text(progress['started'])}"
+            color = None
+        else:
+            durum, color = "○ Başlanmadı", self.color("muted")
+        self.text(x1, y, "Durum: " + durum, 13, True, color)
+        y += self.px(32)
+        buttons = [("pstart", "Başladım", lambda: self.set_progress(g, "started")),
+                   ("pfinish", "Bitirdim", lambda: self.set_progress(g, "finished"))]
+        if progress:
+            buttons.append(("p_reset", "Sıfırla", lambda: self.set_progress(g, "reset"), "ghost"))
+        y = self.flow(x1, y, x2, buttons)
+        shots = fetched.get("screens", [])
+        if shots:
+            self.text(x1, y, "Ekran görüntüleri", 13, True)
+            y += self.px(24)
+            sw, sh, gap = self.px(200), self.px(112), self.px(10)
+            columns = max(1, int((w + gap) // (sw + gap)))
+            for n, path in enumerate(shots[:8]):
+                x = x1 + (n % columns) * (sw + gap)
+                sy = y + (n // columns) * (sh + gap)
+                if not self.image(path, x, sy, sw, sh, 8):
+                    self.box(x, sy, x + sw, sy + sh, self.color("hover"), 8)
+            y += ((min(len(shots), 8) - 1) // columns + 1) * (sh + gap) + self.px(16)
+        self.text(x1, y, "Elle bilgi gir", 13, True)
+        self.text(x1, y + self.px(20), "Boş bıraktığın alan Steam'den gelen bilgiyle doldurulur.",
+                  11, color=self.color("muted"), width=w)
+        y += self.px(44)
+        field = min(self.px(460), w - self.px(120))
+        self.field("info_desc", x1, y, field, top)
+        self.text(x1 + field + self.px(12), y + self.px(19), "Açıklama", 12, anchor="w")
+        y += self.px(50)
+        half = (min(self.px(220), w // 2 - self.px(20)))
+        self.field("info_genre", x1, y, half, top)
+        self.text(x1 + half + self.px(12), y + self.px(19), "Tür", 12, anchor="w")
+        self.field("info_release", x1 + half + self.px(80), y, half, top)
+        self.text(x1 + 2 * half + self.px(92), y + self.px(19), "Çıkış", 12, anchor="w")
+        y += self.px(50)
+        self.field("info_dev", x1, y, field, top)
+        self.text(x1 + field + self.px(12), y + self.px(19), "Geliştirici", 12, anchor="w")
+        y += self.px(50)
+        self.field("info_version", x1, y, half, top)
+        self.text(x1 + half + self.px(12), y + self.px(19), "Sürüm", 12, anchor="w")
+        end = self.button("infosave", x1 + 2 * half + self.px(80), y, "Kaydet",
+                          lambda: self.save_info(g), "primary")
+        if manual:
+            self.button("inforeset", end + self.px(8), y, "Elle girilenleri temizle",
+                        lambda: self.clear_info(g), "ghost")
+        return y + self.px(50)
+
+    def set_progress(self, g, action):
+        gid = g["id"]
+        if action == "reset":
+            self.data["progress"].pop(gid, None)
+        else:
+            entry = self.data["progress"].setdefault(gid, {})
+            if action == "started" and not entry.get("started"):
+                entry["started"] = time.time()
+            elif action == "finished":
+                entry.setdefault("started", time.time())
+                entry["finished"] = time.time()
+        self.say("Durum kaydedildi.")
+        self.refresh()
+
+    def save_info(self, g):
+        values = {k: self.entry("info_" + k).get().strip()[:400]
+                  for k in ("desc", "genre", "release", "dev", "version")}
+        values = {k: v for k, v in values.items() if v}
+        if values:
+            self.data["minfo"][g["id"]] = values
+        else:
+            self.data["minfo"].pop(g["id"], None)
+        self.say("Bilgiler kaydedildi.")
+        self.refresh()
+
+    def clear_info(self, g):
+        self.data["minfo"].pop(g["id"], None)
+        for key in ("desc", "genre", "release", "dev", "version"):
+            self.entry("info_" + key).set("")
+        self.say("Elle girilen bilgiler temizlendi.")
+        self.refresh()
+
+    def ach_section(self, g, x1, x2, y, top):
+        gid = g["id"]
+        steam_items = self.data["ach"].get(gid, {}).get("items") or []
+        custom = self.data["ach_custom"].get(gid, [])
+        items = steam_items + custom
+        got = sum(1 for a in items if a.get("got"))
+        self.text(x1, y, "Başarımlar", 16, True)
+        if items:
+            self.text(x2, y + self.px(3), f"{got} / {len(items)}", 13, True,
+                      self.data["settings"]["accent"], anchor="ne")
+        y += self.px(30)
+        end = self.button("achadd", x1, y, "+ Başarım ekle", lambda: self.add_custom_ach(g), "primary")
+        if g["source"] == "Steam":
+            self.button("achrefresh", end + self.px(8), y,
+                        "Steam'den yenile" if steam_items else "Steam'den getir",
+                        lambda: self.refresh_ach(g))
+        y += self.px(46)
+        if not items:
+            return self.note(x1, y, "Steam profilin herkese açıksa başarımlar otomatik gelir. "
+                             "Emülatör, korsan veya diğer platform oyunları için “+ Başarım ekle” ile "
+                             "kendi listeni oluştur; satıra tıklayınca açılmış olur.", int(x2 - x1)) \
+                + self.px(24)
+        a, b = x1, x2
+        self.box(a, y, b, y + self.px(8), self.color("hover"), 4)
+        if got:
+            self.box(a, y, a + max(self.px(6), (b - a) * got / len(items)), y + self.px(8),
+                     self.data["settings"]["accent"], 4)
+        y += self.px(22)
+        s = self.data["settings"]
+        cw, ch, gap = self.px(240), self.px(52), self.px(8)
+        columns = max(1, int((x2 - x1 + gap) // (cw + gap)))
+        for n, item in enumerate(items):
+            x = x1 + (n % columns) * (cw + gap)
+            cy = y + (n // columns) * (ch + gap)
+            custom_item = n >= len(steam_items)
+            earned = item.get("got")
+            key = f"ach:{gid}:{n}"
+            over = self.area(key, x, cy, x + cw, cy + ch,
+                             (lambda it=item: self.toggle_custom_ach(g, it)) if custom_item else None)
+            bg = mix(s["card"], s["accent"], 0.16) if earned else s["panel"]
+            self.box(x, cy, x + cw, cy + ch, bg, 8, s["accent"] if earned else "", 1)
+            self.text(x + self.px(12), cy + ch / 2, "✓" if earned else "🔒", 13, anchor="w",
+                      color=None if earned else self.color("muted"))
+            self.text(x + self.px(38), cy + ch / 2, item["name"], 12, earned,
+                      None if earned else self.color("muted"), "w", cw - self.px(76))
+            if custom_item and over:
+                self.area("delach:" + item["id"], x + cw - self.px(28), cy + self.px(6),
+                          x + cw - self.px(6), cy + self.px(26),
+                          lambda it=item: self.ask("delach", lambda: self.delete_custom_ach(g, it)))
+                self.text(x + cw - self.px(17), cy + self.px(16), "✕", 10,
+                          color=self.color("muted"), anchor="center")
+        return y + ((len(items) - 1) // columns + 1) * (ch + gap) + self.px(28)
+
+    def add_custom_ach(self, g):
+        name = simpledialog.askstring("Başarım ekle", "Başarımın adı:", parent=self.root)
+        if not name or not name.strip():
+            return
+        items = self.data["ach_custom"].setdefault(g["id"], [])
+        items.append({"id": secrets.token_hex(4), "name": name.strip()[:80], "got": False, "ts": 0})
+        self.say("Başarım eklendi. Listeden tıklayarak açılmış yapabilirsin.")
+        self.refresh()
+
+    def toggle_custom_ach(self, g, item):
+        item["got"] = not item.get("got")
+        item["ts"] = time.time() if item["got"] else 0
+        self.refresh()
+
+    def delete_custom_ach(self, g, item):
+        items = self.data["ach_custom"].get(g["id"], [])
+        self.data["ach_custom"][g["id"]] = [a for a in items if a["id"] != item["id"]]
+        self.confirm = None
+        self.say("Başarım silindi.")
+        self.refresh()
+
+    def refresh_ach(self, g):
+        if g["source"] != "Steam":
+            return self.say("Otomatik başarım yalnızca Steam'de; diğerlerine kendi başarımlarını ekle.")
+        self.data["ach"].pop(g["id"], None)
+        self.save()
+        self.say("Steam'den başarımlar isteniyor… (profilin herkese açık olmalı)")
+        self.update_game_data()
 
     # ----- dosya konumu -----
     def location(self, g):
@@ -2064,8 +2638,8 @@ class App:
         self.text(tx, y + self.px(74), self.name(g), 30, True, color, width=room)
         self.text(tx, y + self.px(120), g["source"], 13, color=color)
         self.text(tx, y + self.px(152), duration(self.seconds(g)), 26, True, color, width=room)
-        self.button("showplay", tx, y + self.px(206), "▶  OYNA", lambda: self.launch(g), "primary",
-                    self.px(160), 46, 14)
+        self.play_button("showplay", tx, y + self.px(206), "▶  OYNA", lambda: self.launch(g),
+                         self.px(160), 46, 14)
         return y + h
 
     def set_title(self, key):
@@ -2272,7 +2846,7 @@ class App:
         for key, label in (("show_hero", "Üstte büyük afiş göster"), ("show_names", "Oyun adları"),
                            ("show_source", "Platform adı"), ("show_playtime", "Oynama süresi"),
                            ("animate", "Hareketli GIF"),
-                           ("steam_art", "Güncel kapakları Steam'den indir (internet kullanır)")):
+                           ("steam_art", "Steam'den kapak, oyun bilgisi ve başarım indir (internet kullanır)")):
             on = s[key]
             self.switch("toggle:" + key, x1, y, label, on,
                         lambda k=key, v=on: self.apply(**{k: not v}))
@@ -2757,6 +3331,49 @@ class App:
             self.art_again = False
             self.update_art()
 
+    # ----- oyun bilgisi ve başarım indirme (arka planda) -----
+    def update_game_data(self):
+        if not self.data["settings"]["steam_art"] or (self.data_thread and self.data_thread.is_alive()):
+            return
+        wanted = []
+        sid = steam_id()
+        now = time.time()
+        for g in self.playable():
+            gid = g["id"]
+            info = self.data["gameinfo"].get(gid)
+            ach = self.data["ach"].get(gid)
+            appid = g["id"].split(":", 1)[1] if g["source"] == "Steam" else None
+            need_info = not info or now - info.get("checked", 0) > INFO_AGE
+            need_ach = g["source"] == "Steam" and (not ach or now - ach.get("checked", 0) > ACH_AGE)
+            if need_info or need_ach:
+                wanted.append((gid, self.name(g), appid, need_info, need_ach))
+        if wanted:
+            self.data_thread = threading.Thread(
+                target=fetch_game_data, args=(wanted, sid, self.info_results), daemon=True)
+            self.data_thread.start()
+            self.root.after(300, self.check_game_data)
+
+    def check_game_data(self):
+        alive = self.data_thread.is_alive()
+        changed = False
+        while not self.info_results.empty():
+            kind, gid, payload = self.info_results.get()
+            if kind == "info":
+                payload["checked"] = time.time()
+                self.data["gameinfo"][gid] = payload
+                prefix = art_path(gid, "shot").name.split("-shot")[0]
+                for key in [k for k in self.images if prefix in k[0]]:
+                    del self.images[key]
+                changed = True
+            elif kind == "ach":
+                self.data["ach"][gid] = {"checked": time.time(), "items": payload}
+                changed = True
+        if changed:
+            self.save()
+            self.request()
+        if alive:
+            self.root.after(300, self.check_game_data)
+
     # ----- tarama (arka planda) -----
     def scan(self):
         if self.scanning:
@@ -2791,6 +3408,7 @@ class App:
                 pass
         self.check_badges()
         self.update_art()
+        self.update_game_data()
         self.request()
 
     # ----- süre ve rozetler -----
@@ -2806,12 +3424,17 @@ class App:
         return sum(map(self.seconds, self.playable()))
 
     def credit(self, games):
-        """Son kontrolden beri geçen süreyi verilen oyunlara ekler."""
+        """Son kontrolden beri geçen süreyi verilen oyunlara ve günlük kayda ekler."""
         now = time.monotonic()
         passed = min(now - self.last_tick, TICK * 2)  # uyku süresini sayma
         self.last_tick = now
+        if not games or passed <= 0:
+            return
+        day = self.data["daily"].setdefault(day_key(), {"total": 0, "games": {}})
         for gid in games:
             self.data["playtime"][gid] = self.data["playtime"].get(gid, 0) + passed
+            day["total"] = day.get("total", 0) + passed
+            day["games"][gid] = day["games"].get(gid, 0) + passed
 
     def close(self):
         self.discord.set(None, None)
