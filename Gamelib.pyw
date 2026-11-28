@@ -651,7 +651,12 @@ def check_update():
     """GitHub Releases'teki güncel sürümü döndürür; uygulama güncelse None döndürür."""
     if not GITHUB_REPO:
         raise ValueError("Güncelleme kaynağı ayarlanmamış (GITHUB_REPO).")
-    data = json.loads(download(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))
+    try:
+        data = json.loads(download(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"))
+    except OSError as e:
+        if "404" in str(e):
+            raise ValueError(f"Depoda yayınlanmış sürüm yok: github.com/{GITHUB_REPO}/releases") from e
+        raise
     tag = str(data.get("tag_name", "")).lstrip("vV")
     if not tag:
         raise ValueError("Sunucudan sürüm bilgisi okunamadı.")
