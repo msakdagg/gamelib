@@ -14,7 +14,7 @@
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
           <Button Classes="btn-ghost" Content="&#8635; Yeniden tara"
-                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).RescanCommand}" />
+                  Command="{ReflectionBinding $parent[Window].DataContext.RescanCommand}" />
           <ToggleButton IsChecked="{Binding IsGrid}" Width="40" Height="36" Content="&#9638;" />
         </StackPanel>
       </Grid>

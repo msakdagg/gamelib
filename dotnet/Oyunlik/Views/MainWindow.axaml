@@ -51,7 +51,7 @@
                 <TextBlock Text="{Binding Icon}" FontSize="17" Width="24"
                            HorizontalAlignment="Center" />
                 <TextBlock Text="{Binding Label}" FontSize="14" VerticalAlignment="Center"
-                           IsVisible="{Binding $parent[Window].((vm:MainViewModel)DataContext).SidebarExpanded}" />
+                           IsVisible="{ReflectionBinding $parent[Window].DataContext.SidebarExpanded}" />
               </StackPanel>
             </DataTemplate>
           </ListBox.ItemTemplate>

@@ -20,7 +20,7 @@
           <TextBlock Text="Steam, Epic, GOG ve Ubisoft oyunları otomatik taranır." Classes="muted"
                      HorizontalAlignment="Center" />
           <Button Classes="btn-primary" Content="Kütüphaneye git"
-                  Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).SelectLibraryCommand}"
+                  Command="{ReflectionBinding $parent[Window].DataContext.SelectLibraryCommand}"
                   Margin="0,12,0,0" HorizontalAlignment="Center" />
         </StackPanel>
       </Border>

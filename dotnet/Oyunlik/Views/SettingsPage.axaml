@@ -24,7 +24,7 @@
               <DataTemplate x:DataType="vm:SettingsViewModel+AccentOption">
                 <Button Width="40" Height="40" CornerRadius="999" BorderThickness="2"
                         BorderBrush="{DynamicResource BorderBrush}" Background="{Binding Hex}"
-                        Command="{Binding $parent[Window].((vm:MainViewModel)DataContext).Settings.SelectAccentCommand}"
+                        Command="{ReflectionBinding $parent[Window].DataContext.Settings.SelectAccentCommand}"
                         CommandParameter="{Binding}" ToolTip.Tip="{Binding Name}" />
               </DataTemplate>
             </ItemsControl.ItemTemplate>
