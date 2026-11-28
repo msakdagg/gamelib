@@ -65,6 +65,8 @@
                     Command="{Binding CheckUpdatesCommand}" IsEnabled="{Binding !UpdateBusy}" />
             <Button Classes="btn-ghost" Content="Kur ve yeniden başlat"
                     Command="{Binding InstallCommand}" IsVisible="{Binding HasPendingUpdate}" />
+            <Button Classes="btn-ghost" Content="İptal et (eski sürüme dön)"
+                    Command="{Binding RestoreCommand}" IsVisible="{Binding HasOldBackup}" />
           </StackPanel>
         </StackPanel>
       </Border>

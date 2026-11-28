@@ -35,6 +35,7 @@ public partial class SettingsViewModel : ViewModelBase
             new AccentOption("Kehribar", "#F59E0B"),
         ];
         _selectedAccent = Accents[0];
+        _hasOldBackup = updates.HasOldBackup;
     }
 
     public sealed record AccentOption(string Name, string Hex);
@@ -61,6 +62,9 @@ public partial class SettingsViewModel : ViewModelBase
 
     [ObservableProperty]
     private bool _hasPendingUpdate;
+
+    [ObservableProperty]
+    private bool _hasOldBackup;
 
     public event Action<string>? AccentChanged;
 
@@ -136,6 +140,20 @@ public partial class SettingsViewModel : ViewModelBase
         catch (Exception e)
         {
             UpdateStatus = "Kurulum başlatılamadı: " + e.Message;
+        }
+    }
+
+    [RelayCommand]
+    private void Restore()
+    {
+        try
+        {
+            _updates.RestoreOld();
+            Environment.Exit(0);
+        }
+        catch (Exception e)
+        {
+            UpdateStatus = "Geri dönüş başlatılamadı: " + e.Message;
         }
     }
 

@@ -34,6 +34,10 @@ public class UpdateService
     public string ExePath => Environment.ProcessPath
         ?? Path.Combine(AppContext.BaseDirectory, "Oyunlik.exe");
 
+    public string BackupExePath => Path.Combine(_store.BackupDir, "Oyunlik-eski.exe");
+
+    public bool HasOldBackup => OperatingSystem.IsWindows() && File.Exists(BackupExePath);
+
     public bool IsInstalled => OperatingSystem.IsWindows()
         && ExePath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
         && File.Exists(ExePath);
@@ -79,10 +83,21 @@ public class UpdateService
         return target;
     }
 
-    public void Install(string downloadedExe)
+    public void Install(string downloadedExe) => InstallCore(downloadedExe, backup: true);
+
+    public void RestoreOld()
+    {
+        if (!HasOldBackup)
+            throw new InvalidOperationException("Geri alınacak yedek sürüm yok.");
+        InstallCore(BackupExePath, backup: false);
+    }
+
+    private void InstallCore(string sourceExe, bool backup)
     {
         var target = ExePath;
         Directory.CreateDirectory(_store.BackupDir);
+        if (backup && File.Exists(target))
+            File.Copy(target, BackupExePath, overwrite: true);
         var script = ("@echo off\r\n"
             + ":bekle\r\n"
             + $"tasklist /FI \"PID eq {Environment.ProcessId}\" | find \"{Environment.ProcessId}\" >nul\r\n"
@@ -90,8 +105,8 @@ public class UpdateService
             + "timeout /t 1 /nobreak >nul\r\n"
             + "goto bekle\r\n"
             + ")\r\n"
-            + $"copy /y \"{downloadedExe}\" \"{target}\"\r\n"
-            + $"del \"{downloadedExe}\"\r\n"
+            + $"copy /y \"{sourceExe}\" \"{target}\"\r\n"
+            + (backup ? $"del \"{sourceExe}\"\r\n" : "")
             + $"start \"\" \"{target}\"\r\n"
             + "del \"%~f0\"\r\n");
         var batPath = Path.Combine(_store.UpdateDir, "kur.bat");
